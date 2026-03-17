@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Meu Mini-Twitter</title>
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #15202b; color: white; max-width: 600px; margin: 0 auto; padding: 20px; }
+        .container { background: #192734; padding: 20px; border-radius: 15px; border: 1px solid #38444d; }
+        textarea { width: 100%; height: 80px; margin-bottom: 10px; padding: 15px; box-sizing: border-box; resize: none; background: #22303c; color: white; border: none; border-radius: 10px; font-size: 16px; }
+        button { background-color: #1da1f2; color: white; border: none; padding: 10px 20px; border-radius: 20px; cursor: pointer; font-weight: bold; float: right; }
+        button:hover { background-color: #0c85d0; }
+        .clearfix { clear: both; }
+        .abas { margin-top: 30px; display: flex; border-bottom: 1px solid #38444d; }
+        .aba-btn { flex: 1; background: none; color: #8899a6; border: none; padding: 15px; cursor: pointer; font-weight: bold; font-size: 16px; border-radius: 0; float: none; }
+        .aba-btn:hover { background-color: rgba(29, 161, 242, 0.1); color: #1da1f2; }
+        .aba-btn.ativa { color: #1da1f2; border-bottom: 3px solid #1da1f2; }
+        .post { border-bottom: 1px solid #38444d; padding: 15px 0; margin-top: 10px; }
+        .post-texto { font-size: 15px; line-height: 1.5; margin-bottom: 10px; word-wrap: break-word; }
+        .acoes { display: flex; gap: 30px; font-size: 0.9em; color: #8899a6; }
+        .btn-like { cursor: pointer; display: flex; align-items: center; gap: 5px; transition: 0.2s; }
+        .btn-like:hover { color: #e0245e; }
+        .data-post { font-size: 0.8em; color: #8899a6; margin-bottom: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2 style="margin-top: 0;">Página Inicial</h2>
+    <textarea id="textoPost" placeholder="O que está acontecendo?"></textarea>
+    <button id="btnPostar">Postar</button>
+    <div class="clearfix"></div>
+
+    <div class="abas">
+        <button class="aba-btn ativa" id="abaRecentes">Recentes</button>
+        <button class="aba-btn" id="abaCurtidos">Mais Curtidos</button>
+    </div>
+
+    <div id="feed">
+        <p style="text-align:center; color:#8899a6; margin-top:20px;">Carregando posts...</p>
+    </div>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+    import { getFirestore, collection, addDoc, getDocs, query, orderBy, updateDoc, doc, increment, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+    // ==========================================
+    // COLE O SEU FIREBASE CONFIG AQUI EMBAIXO:
+    // ==========================================
+    const firebaseConfig = {
+
+  apiKey: "AIzaSyA8sJFA0Vvp6bzpDcSAEoTbF7bo8NBvqnA",
+
+  authDomain: "palco-pa-maluco.firebaseapp.com",
+
+  projectId: "palco-pa-maluco",
+
+  storageBucket: "palco-pa-maluco.firebasestorage.app",
+
+  messagingSenderId: "781969158276",
+
+  appId: "1:781969158276:web:6eea6a35961caad1cf52d1"
+
+};
+    };
+    // ==========================================
+
+    // Iniciando o Banco de Dados
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    let abaAtual = "recentes"; // Pode ser "recentes" ou "curtidos"
+
+    // Função para postar
+    document.getElementById("btnPostar").addEventListener("click", async () => {
+        const texto = document.getElementById("textoPost").value;
+        if (texto.trim() === "") return;
+
+        document.getElementById("btnPostar").innerText = "Enviando...";
+        
+        try {
+            await addDoc(collection(db, "posts"), {
+                texto: texto,
+                likes: 0,
+                dataCriacao: serverTimestamp()
+            });
+            document.getElementById("textoPost").value = "";
+            carregarPosts(); // Recarrega o feed
+        } catch (e) {
+            alert("Erro ao postar. Verifique se liberou o Firestore no modo teste!");
+            console.error(e);
+        }
+        document.getElementById("btnPostar").innerText = "Postar";
+    });
+
+    // Função para dar Like (tem que ser global para o HTML achar)
+    window.darLike = async function(idPost) {
+        const postRef = doc(db, "posts", idPost);
+        await updateDoc(postRef, {
+            likes: increment(1)
+        });
+        carregarPosts(); // Recarrega para mostrar o novo like
+    };
+
+    // Função para carregar os posts do banco de dados
+    async function carregarPosts() {
+        const feed = document.getElementById("feed");
+        feed.innerHTML = ""; // Limpa o feed atual
+
+        let q;
+        if (abaAtual === "recentes") {
+            // Puxa ordenando pelos mais novos primeiro
+            q = query(collection(db, "posts"), orderBy("dataCriacao", "desc"));
+        } else {
+            // Puxa ordenando pelos que tem mais likes
+            q = query(collection(db, "posts"), orderBy("likes", "desc"));
+        }
+
+        const querySnapshot = await getDocs(q);
+        
+        if (querySnapshot.empty) {
+            feed.innerHTML = "<p style='text-align:center; color:#8899a6; margin-top:20px;'>Nenhum post ainda. Seja o primeiro!</p>";
+            return;
+        }
+
+        querySnapshot.forEach((documento) => {
+            const post = documento.data();
+            const idPost = documento.id;
+            
+            // Formatando a data
+            let dataFormatada = "Agora mesmo";
+            if (post.dataCriacao) {
+                const data = post.dataCriacao.toDate();
+                dataFormatada = data.toLocaleDateString('pt-BR') + " às " + data.toLocaleTimeString('pt-BR', {hour: '2-digit', minute:'2-digit'});
+            }
+
+            const postDiv = document.createElement("div");
+            postDiv.className = "post";
+            postDiv.innerHTML = `
+                <div class="data-post">${dataFormatada}</div>
+                <div class="post-texto">${post.texto}</div>
+                <div class="acoes">
+                    <div class="btn-like" onclick="darLike('${idPost}')">
+                        ❤️ ${post.likes} Likes
+                    </div>
+                </div>
+            `;
+            feed.appendChild(postDiv);
+        });
+    }
+
+    // Configurando as Abas
+    document.getElementById("abaRecentes").addEventListener("click", () => {
+        abaAtual = "recentes";
+        document.getElementById("abaRecentes").classList.add("ativa");
+        document.getElementById("abaCurtidos").classList.remove("ativa");
+        carregarPosts();
+    });
+
+    document.getElementById("abaCurtidos").addEventListener("click", () => {
+        abaAtual = "curtidos";
+        document.getElementById("abaCurtidos").classList.add("ativa");
+        document.getElementById("abaRecentes").classList.remove("ativa");
+        carregarPosts();
+    });
+
+    // Carrega os posts assim que o site abre
+    carregarPosts();
+</script>
+
+</body>
+</html>
